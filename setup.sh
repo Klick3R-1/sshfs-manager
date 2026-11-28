@@ -128,8 +128,10 @@ ok "launcher written and executable"
 # ── Watchdog ─────────────────────────────────────────────────────────────────
 
 info "Installing watchdog script…"
-cp "$REPO_DIR/sshfs-watchdog.sh" "$WATCHDOG_DST"
-chmod +x "$WATCHDOG_DST"
+# Copy then rename: running watchdogs keep reading the old file intact
+cp "$REPO_DIR/sshfs-watchdog.sh" "$WATCHDOG_DST.tmp.$$"
+chmod +x "$WATCHDOG_DST.tmp.$$"
+mv -f "$WATCHDOG_DST.tmp.$$" "$WATCHDOG_DST"
 ok "$WATCHDOG_DST"
 
 # ── Systemd unit template ────────────────────────────────────────────────────

@@ -33,6 +33,7 @@ from ..system import (
     load_settings,
     reload_user_daemon,
     save_settings,
+    sync_user_watchdog,
 )
 from .confirm import UninstallConfirmScreen
 from ..validators import AbsolutePathValidator
@@ -151,8 +152,8 @@ class InstallScreen(Screen):
             UNIT_TEMPLATE.write_text(UNIT_TEMPLATE_CONTENT)
             log(f"  wrote unit template: {UNIT_TEMPLATE}")
 
-            shutil.copy2(WATCHDOG_SRC, WATCHDOG_DST)
-            WATCHDOG_DST.chmod(0o755)
+            # Atomic replace: safe even if watchdogs are currently running
+            sync_user_watchdog(install=True)
             log(f"  installed watchdog: {WATCHDOG_DST}")
 
             if not mount_root.exists():

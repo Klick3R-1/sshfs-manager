@@ -71,6 +71,13 @@ def main() -> None:
     if args.debug:
         print(f"[debug] logging to {LOG_FILE}", file=sys.stderr)
 
+    # Refresh a stale ~/.bin watchdog on every run (--init does it itself).
+    # CLI commands report it on stderr; the TUI shows a notification instead.
+    cli_command = any(v for k, v in vars(args).items() if k != "debug")
+    watchdog_updated = False
+    if not args.init:
+        watchdog_updated = _sync_watchdog(quiet=not cli_command)
+
     # Non-TUI paths
     if args.init:
         _cmd_init()
@@ -92,15 +99,32 @@ def main() -> None:
         _cmd_disable_group(args.disable_group)
     else:
         from .app import SshfsMountCtl
-        SshfsMountCtl().run()
+        SshfsMountCtl(watchdog_updated=watchdog_updated).run()
+
+
+def _sync_watchdog(quiet: bool = True) -> bool:
+    """Refresh a stale ~/.bin watchdog. Returns True when it was replaced."""
+    from .logging_ import logger
+    from .system import sync_user_watchdog
+    try:
+        updated = sync_user_watchdog() == "updated"
+    except OSError as exc:
+        logger.debug("watchdog sync failed: %s", exc)
+        print(f"warning: could not update the watchdog script: {exc}", file=sys.stderr)
+        return False
+    if updated and not quiet:
+        print("note: watchdog script updated; already running mounts keep the old "
+              "version until restarted", file=sys.stderr)
+    return updated
 
 
 def _cmd_init() -> None:
     import os
     import subprocess
     from pathlib import Path
-    from .constants import MOUNTS_DIR, SYSTEMD_DIR, UNIT_TEMPLATE, WATCHDOG_SYSTEM_DST, make_unit_template_content
-    from .system import SETTINGS_FILE, load_settings, reload_user_daemon
+    from .constants import (MOUNTS_DIR, SYSTEMD_DIR, UNIT_TEMPLATE, WATCHDOG_DST,
+                            WATCHDOG_SYSTEM_DST, make_unit_template_content)
+    from .system import SETTINGS_FILE, load_settings, reload_user_daemon, sync_user_watchdog
 
     ok   = lambda msg: print(f"  \033[32m✓\033[0m  {msg}")
     info = lambda msg: print(f"  \033[34m·\033[0m  {msg}")
@@ -142,11 +166,22 @@ def _cmd_init() -> None:
     )
     ok(str(SETTINGS_FILE))
 
-    # Systemd unit template — only write to ~/.config if not a system install
+    # Systemd unit template + watchdog — only in ~ if not a system install
     if not WATCHDOG_SYSTEM_DST.exists():
         info("Writing systemd unit template…")
         UNIT_TEMPLATE.write_text(make_unit_template_content())
         ok(str(UNIT_TEMPLATE))
+
+        info("Installing watchdog script…")
+        try:
+            result = sync_user_watchdog(install=True)
+        except OSError as exc:
+            warn(f"Could not install the watchdog script: {exc}")
+        else:
+            if result == "skipped":
+                warn("Bundled watchdog script not found — reinstall sshfs-mountctl")
+            else:
+                ok(f"{WATCHDOG_DST} ({result})")
 
     # Mount root
     mount_root_path = Path(mount_root)

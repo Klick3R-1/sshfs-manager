@@ -431,6 +431,51 @@ def is_installed() -> bool:
     return result
 
 
+def sync_user_watchdog(install: bool = False) -> str:
+    """Keep ~/.bin/sshfs-watchdog.sh in step with the bundled watchdog.
+
+    The systemd unit runs that copy, not the script inside the package, so
+    it goes stale whenever sshfs-mountctl is updated. The copy is replaced
+    atomically (write + rename): bash reads scripts while executing them,
+    so overwriting in place could break watchdogs that are already running.
+    Those keep the old version until their unit is restarted.
+
+    System installs (/usr/lib/sshfs-mountctl) are left to the package
+    manager. A missing copy is only created when ``install`` is true.
+
+    Returns "updated", "installed", "current" or "skipped".
+    """
+    from .constants import WATCHDOG_DST, WATCHDOG_SRC, WATCHDOG_SYSTEM_DST
+
+    if WATCHDOG_SYSTEM_DST.exists() or not WATCHDOG_SRC.is_file():
+        logger.debug("sync_user_watchdog: skipped (system install or no bundled copy)")
+        return "skipped"
+    exists = WATCHDOG_DST.is_file()
+    if not exists and not install:
+        logger.debug("sync_user_watchdog: skipped (not installed)")
+        return "skipped"
+    new = WATCHDOG_SRC.read_bytes()
+    if exists and WATCHDOG_DST.read_bytes() == new and os.access(WATCHDOG_DST, os.X_OK):
+        return "current"
+
+    WATCHDOG_DST.parent.mkdir(parents=True, exist_ok=True)
+    tmp = WATCHDOG_DST.with_name(f".{WATCHDOG_DST.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_bytes(new)
+        tmp.chmod(0o755)
+        os.replace(tmp, WATCHDOG_DST)
+    finally:
+        tmp.unlink(missing_ok=True)
+    result = "updated" if exists else "installed"
+    logger.debug("sync_user_watchdog: %s %s", result, WATCHDOG_DST)
+    return result
+
+
+def any_mount_active() -> bool:
+    return any(systemctl_user("is-active", "--quiet", unit_for(n)).returncode == 0
+               for n in list_mount_names())
+
+
 def ensure_local_link(name: str, mountpoint: str) -> None:
     logger.debug("ensure_local_link(%r, %r)", name, mountpoint)
     link_dir = get_local_link_dir()

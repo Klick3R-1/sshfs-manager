@@ -12,6 +12,7 @@ from .css import APP_CSS
 from .logging_ import logger
 from .screens import MainMenuScreen
 from .system import (
+    any_mount_active,
     check_latest_version,
     conf_for,
     mp_for,
@@ -28,10 +29,27 @@ class SshfsMountCtl(App):
     TITLE = "SSHFS Mount Control"
     SUB_TITLE = f"by Klick3R  •  v{__version__}"
 
+    def __init__(self, watchdog_updated: bool = False) -> None:
+        super().__init__()
+        self._watchdog_updated = watchdog_updated
+
     def on_mount(self) -> None:
         logger.debug("SshfsMountCtl.on_mount")
         self.push_screen(MainMenuScreen())
         self._check_for_update()
+        if self._watchdog_updated:
+            self._notify_watchdog_updated()
+
+    @work(thread=True)
+    def _notify_watchdog_updated(self) -> None:
+        if any_mount_active():
+            self.call_from_thread(
+                self.notify,
+                "Watchdog script updated. Running mounts keep the old version "
+                "until restarted.",
+                title="sshfs-mountctl updated",
+                timeout=15,
+            )
 
     def on_screen_resume(self) -> None:
         logger.debug("SshfsMountCtl.on_screen_resume: screen=%r",
