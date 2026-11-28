@@ -44,6 +44,7 @@ class MountSelectorScreen(ModalScreen):
         Binding("escape", "cancel",           "Cancel"),
         Binding("q",      "cancel",           "Cancel"),
         Binding("space",  "toggle_selection", "Select", show=False),
+        Binding("a,A,shift+a,ctrl+a", "toggle_all", "Select all", show=False),
     ]
 
     def __init__(self, title: str = "Select mount", multi: bool = False,
@@ -57,7 +58,7 @@ class MountSelectorScreen(ModalScreen):
                      title, multi, self._selected)
 
     def compose(self):
-        hint = "↑↓ navigate · Space toggle · Enter confirm · Esc cancel" if self._multi \
+        hint = "↑↓ navigate · Space toggle · A all/none · Enter confirm · Esc cancel" if self._multi \
                else "↑↓ navigate · Enter select · Esc cancel"
         with Vertical():
             yield Label(self._title, id="selector-title")
@@ -116,6 +117,16 @@ class MountSelectorScreen(ModalScreen):
             self._selected.add(name)
         self._refresh_row(name)
         logger.debug("MountSelectorScreen: toggled %r → selected=%s", name, self._selected)
+
+    def action_toggle_all(self) -> None:
+        """Select every mount, or clear the selection if all are selected."""
+        if not self._multi or not self._row_data:
+            return
+        names = set(self._row_data)
+        self._selected = set() if self._selected >= names else names
+        for name in self._row_data:
+            self._refresh_row(name)
+        logger.debug("MountSelectorScreen: toggle all → selected=%s", self._selected)
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         name = str(event.row_key.value)
