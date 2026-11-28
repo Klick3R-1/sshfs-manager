@@ -85,6 +85,11 @@ SettingsScreen VerticalScroll {
     color: $text-muted;
 }
 
+/* Show/hide wrappers in the add-mount form must size to their content */
+#f_mountpoint_group, #f_local_path_group {
+    height: auto;
+}
+
 .healthcheck-group {
     height: auto;
     padding-left: 2;
@@ -110,6 +115,11 @@ Switch {
     margin: 0;
     border: none;
     background: transparent;
+}
+
+/* With the border gone, Textual's default focus indicator disappears */
+Switch:focus {
+    background: $accent 50%;
 }
 
 MountSelectorScreen > Vertical {
@@ -145,6 +155,15 @@ RemoveConfirmScreen > Vertical {
     background: $primary-darken-2;
     padding: 0 1;
     margin: 0 0 1 0;
+}
+
+.field-hint {
+    color: $text-muted;
+    margin: 0 2;
+}
+
+.field-hint.-error {
+    color: $error;
 }
 
 .ssh-test-result {

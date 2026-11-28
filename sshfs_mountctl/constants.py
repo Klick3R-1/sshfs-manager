@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -16,6 +17,8 @@ MOUNT_ROOT     = Path("/sshfs")
 # When running as a PyInstaller bundle, files are extracted to sys._MEIPASS
 SCRIPT_DIR     = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 WATCHDOG_SRC   = SCRIPT_DIR / "sshfs-watchdog.sh"
+# Runtime state written by the watchdog (reverse mounts flag "mounted" here)
+RUNTIME_DIR    = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "sshfs-mountctl"
 LOG_FILE       = HOME / ".local" / "state" / "sshfs-mountctl" / "debug.log"
 
 EDITOR_CANDIDATES = ["micro", "nano", "vim", "vi", "nvim", "emacs", "hx"]

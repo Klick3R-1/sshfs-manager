@@ -17,6 +17,7 @@ from .constants import (
     LOCAL_LINK_DIR,
     MOUNT_ROOT,
     MOUNTS_DIR,
+    RUNTIME_DIR,
     HOME,
 )
 from .logging_ import logger
@@ -237,6 +238,8 @@ def parse_conf(path: Path) -> MountConfig:
         name=data.get("NAME", ""),
         remote=data.get("REMOTE", ""),
         mountpoint=data.get("MOUNTPOINT", ""),
+        ssh_port=int(data.get("SSH_PORT") or 0),
+        identity_file=data.get("IDENTITY_FILE", ""),
         retry_secs=int(data.get("RETRY_SECS", 120)),
         connect_timeout=int(data.get("CONNECT_TIMEOUT", 10)),
         sshfs_opts=data.get("SSHFS_OPTS",
@@ -249,6 +252,8 @@ def parse_conf(path: Path) -> MountConfig:
         ping_timeout=int(data.get("PING_TIMEOUT", 2)),
         notifications_enabled=data.get("NOTIFICATIONS_ENABLED", "0") == "1",
         group=data.get("GROUP", ""),
+        reverse=data.get("REVERSE", "0") == "1",
+        local_path=data.get("LOCAL_PATH", ""),
     )
     logger.debug("  → name=%r remote=%r mountpoint=%r hc_enabled=%s",
                  cfg.name, cfg.remote, cfg.mountpoint, cfg.healthcheck_enabled)
@@ -263,6 +268,10 @@ def write_conf(cfg: MountConfig) -> None:
         f.write(f'NAME="{cfg.name}"\n')
         f.write(f'REMOTE="{cfg.remote}"\n')
         f.write(f'MOUNTPOINT="{cfg.mountpoint}"\n')
+        if cfg.ssh_port:
+            f.write(f'SSH_PORT={cfg.ssh_port}\n')
+        if cfg.identity_file:
+            f.write(f'IDENTITY_FILE="{cfg.identity_file}"\n')
         f.write(f'RETRY_SECS={cfg.retry_secs}\n')
         f.write(f'CONNECT_TIMEOUT={cfg.connect_timeout}\n')
         f.write(f'SSHFS_OPTS="{cfg.sshfs_opts}"\n')
@@ -275,6 +284,9 @@ def write_conf(cfg: MountConfig) -> None:
         f.write(f'NOTIFICATIONS_ENABLED={1 if cfg.notifications_enabled else 0}\n')
         if cfg.group:
             f.write(f'GROUP="{cfg.group}"\n')
+        if cfg.reverse:
+            f.write('REVERSE=1\n')
+            f.write(f'LOCAL_PATH="{cfg.local_path}"\n')
     logger.debug("  → written ok")
 
 
@@ -284,6 +296,10 @@ def list_mount_names() -> list[str]:
                    if p.name != SETTINGS_FILE.name)
     logger.debug("list_mount_names → %s", names)
     return names
+
+
+def reverse_state_file(name: str) -> Path:
+    return RUNTIME_DIR / f"{name}.mounted"
 
 
 def get_mount_status(name: str) -> MountStatus:
@@ -297,7 +313,12 @@ def get_mount_status(name: str) -> MountStatus:
         st.service_state = "active"
     try:
         cfg = parse_conf(conf_for(name))
-        st.mounted = is_mounted(cfg.mountpoint)
+        if cfg.reverse:
+            # The watchdog keeps this file only while the remote mount is up
+            st.mounted = (st.service_state == "active"
+                          and reverse_state_file(name).exists())
+        else:
+            st.mounted = is_mounted(cfg.mountpoint)
     except Exception as exc:
         logger.debug("  could not check mounted state: %s", exc)
     logger.debug("  → enabled=%s mounted=%s state=%r",
@@ -379,14 +400,31 @@ def ssh_config_hosts() -> list[str]:
     return hosts
 
 
-def test_ssh_connection(host: str, timeout: int = 5) -> tuple[bool, str]:
+def ssh_conn_args(port: int = 0, identity_file: str = "") -> list[str]:
+    """Return ssh arguments for a custom port and/or a dedicated key.
+
+    With a key, IdentitiesOnly keeps ssh from offering agent/default keys
+    first (which can trip the server's MaxAuthTries).
+    """
+    args: list[str] = []
+    if port:
+        args += ["-p", str(port)]
+    if identity_file:
+        args += ["-i", identity_file, "-o", "IdentitiesOnly=yes"]
+    return args
+
+
+def test_ssh_connection(host: str, timeout: int = 5, port: int = 0,
+                        identity_file: str = "") -> tuple[bool, str]:
     """Run a quick SSH connectivity check. Returns (success, message)."""
-    logger.debug("test_ssh_connection(%r, timeout=%d)", host, timeout)
+    logger.debug("test_ssh_connection(%r, timeout=%d, port=%d, key=%r)",
+                 host, timeout, port, identity_file)
     cmd = [
         "ssh",
         "-o", "BatchMode=yes",
         "-o", f"ConnectTimeout={timeout}",
         "-o", "StrictHostKeyChecking=accept-new",
+        *ssh_conn_args(port, identity_file),
         host, "true",
     ]
     try:
@@ -464,9 +502,10 @@ def enable_mount_by_name(name: str) -> None:
     logger.debug("enable_mount_by_name(%r)", name)
     unit = unit_for(name)
     cfg = parse_conf(conf_for(name))
-    Path(cfg.mountpoint).mkdir(parents=True, exist_ok=True)
-    ensure_local_link(name, cfg.mountpoint)
-    mp_for(name).write_text(cfg.mountpoint + "\n")
+    if not cfg.reverse:
+        Path(cfg.mountpoint).mkdir(parents=True, exist_ok=True)
+        ensure_local_link(name, cfg.mountpoint)
+        mp_for(name).write_text(cfg.mountpoint + "\n")
     systemctl_user("enable", "--now", unit)
 
 

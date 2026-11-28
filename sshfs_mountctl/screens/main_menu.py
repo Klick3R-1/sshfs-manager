@@ -132,7 +132,7 @@ class MainMenuScreen(Screen):
             try:
                 cfg = parse_conf(conf_for(name))
                 st  = get_mount_status(name)
-                rows.append((name, st.enabled, st.mounted, st.service_state, cfg.group, cfg.remote))
+                rows.append((name, st.enabled, st.mounted, st.service_state, cfg.group, cfg.target_label()))
             except Exception as exc:
                 logger.debug("  error for %r: %s", name, exc)
                 rows.append((name, False, False, "unknown", "", "?"))

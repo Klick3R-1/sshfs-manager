@@ -13,7 +13,7 @@ from textual.widgets import Button, DataTable, Label
 from textual import work
 
 from ..logging_ import logger
-from ..system import _clean_env
+from ..system import _clean_env, ssh_conn_args
 
 
 class RemotePathBrowserScreen(ModalScreen):
@@ -27,9 +27,12 @@ class RemotePathBrowserScreen(ModalScreen):
         Binding("s",         "select",  "Select"),
     ]
 
-    def __init__(self, ssh_target: str, initial_path: str = "~") -> None:
+    def __init__(self, ssh_target: str, initial_path: str = "~", port: int = 0,
+                 identity_file: str = "") -> None:
         super().__init__()
         self._target = ssh_target      # may be "user@host" or just "host"
+        self._port   = port            # 0 = default
+        self._key    = identity_file   # "" = default keys / agent
         self._path   = initial_path
         logger.debug("RemotePathBrowserScreen: target=%r initial=%r", ssh_target, initial_path)
 
@@ -65,6 +68,7 @@ class RemotePathBrowserScreen(ModalScreen):
             "-o", "BatchMode=yes",
             "-o", "ConnectTimeout=5",
             "-o", "StrictHostKeyChecking=accept-new",
+            *ssh_conn_args(self._port, self._key),
             self._target,
             script,
         ]
