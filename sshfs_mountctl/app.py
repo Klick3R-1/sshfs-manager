@@ -7,6 +7,17 @@ from pathlib import Path
 from textual.app import App
 from textual import work
 
+try:
+    # Textual 2.1.2 (the python3-textual version in Debian 13) lacks the
+    # tmux/screen Home/End sequences (ESC [1~ / ESC [4~) in its functional
+    # key table and decodes them as "\x01" / "\x04", so Home/End do nothing.
+    # Newer Textual versions include them; setdefault leaves those untouched.
+    from textual._keyboard_protocol import FUNCTIONAL_KEYS
+    FUNCTIONAL_KEYS.setdefault("1~", "home")
+    FUNCTIONAL_KEYS.setdefault("4~", "end")
+except ImportError:
+    pass
+
 from . import __version__
 from .css import APP_CSS
 from .logging_ import logger
